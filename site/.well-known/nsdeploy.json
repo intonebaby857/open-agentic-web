@@ -1,1 +1,18 @@
-
+{
+  "protocol": "nsdeploy-link/v1",
+  "exports": [
+    {
+      "network": "due_diligence",
+      "front_man": "due_diligence_coordinator",
+      "aliases": [
+        "due_diligence",
+        "due_diligence_coordinator"
+      ],
+      "url": "due_diligence"
+    }
+  ],
+  "imports": [],
+  "link_updates": {
+    "mode": "browser-local"
+  }
+}
