@@ -1,0 +1,1 @@
+{"description":"Browser port of the Long Tail due-diligence agent (Open Agentic Web Challenge static site). ES modules, no Node APIs, no build step.","name":"open-agentic-web-browser-src","private":true,"scripts":{"test":"node test/browser.test.mjs"},"type":"module","version":"0.1.0"}

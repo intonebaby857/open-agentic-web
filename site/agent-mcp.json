@@ -1,0 +1,7 @@
+{
+  "protocol": "nsdeploy-agent-mcp/v1",
+  "network": "due_diligence",
+  "front_man": "due_diligence_coordinator",
+  "available": false,
+  "reason": "This is a static bundle; a public MCP facade requires an application host."
+}

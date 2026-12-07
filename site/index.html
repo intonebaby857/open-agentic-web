@@ -1,0 +1,346 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Long-Tail Token Due Diligence — browser build</title>
+<meta name="description" content="Browser-only Solana token due diligence: market data, supply and mint/freeze authorities from one getAccountInfo call, holder concentration only with your own RPC.">
+<link rel="stylesheet" href="assistant.css">
+<script type="module" src="site.js"></script>
+<style>
+  :root {
+    --bg: #f6f7f4; --panel: #ffffff; --ink: #1c2321; --muted: #5d6965; --line: #d9dfdb;
+    --ok: #1f7a4d; --ok-bg: #e0f1e8; --bad: #b3261e; --bad-bg: #fbe4e1; --warn: #7a5b00; --warn-bg: #fbf0cf;
+    --accent: #1d4f6e;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #101513; --panel: #182019; --ink: #e6ece8; --muted: #9aa8a2; --line: #2b3732;
+      --ok: #6fd3a0; --ok-bg: #163425; --bad: #ff9d94; --bad-bg: #3a1a17; --warn: #f0cf6a; --warn-bg: #36300f;
+      --accent: #8ec5e6;
+    }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--ink); font: 16px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+  main { max-width: 860px; margin: 0 auto; padding: 20px 16px 48px; }
+  h1 { font-size: 24px; margin: 0 0 6px; }
+  h2 { font-size: 18px; margin: 28px 0 8px; }
+  p { margin: 6px 0; }
+  .muted { color: var(--muted); font-size: 14px; }
+  .note { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 12px 14px; margin: 14px 0; font-size: 14px; }
+  .note ul { margin: 6px 0 0; padding-left: 20px; }
+  .panel { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 14px; margin: 12px 0; }
+  label { display: block; font-weight: 600; margin: 10px 0 6px; }
+  .row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+  input[type="text"], input[type="password"] { flex: 1 1 260px; font: inherit; padding: 9px 10px; border-radius: 8px; border: 1px solid var(--line); background: var(--bg); color: var(--ink); }
+  input:focus-visible, button:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
+  button { font: inherit; padding: 9px 16px; border-radius: 8px; border: 1px solid var(--accent); background: var(--accent); color: var(--bg); cursor: pointer; }
+  button.secondary { background: transparent; color: var(--accent); }
+  button:disabled { opacity: .5; cursor: default; }
+  .verdict { font-size: 20px; font-weight: 800; }
+  .pill { display: inline-block; padding: 2px 10px; border-radius: 999px; font-size: 13px; font-weight: 700; }
+  .pill.low { background: var(--ok-bg); color: var(--ok); }
+  .pill.medium { background: var(--warn-bg); color: var(--warn); }
+  .pill.high, .pill.extreme { background: var(--bad-bg); color: var(--bad); }
+  .pill.incomplete { background: var(--warn-bg); color: var(--warn); }
+  table { width: 100%; border-collapse: collapse; font-size: 14px; }
+  th, td { border-bottom: 1px solid var(--line); padding: 8px 10px; text-align: left; vertical-align: top; }
+  th { color: var(--muted); font-weight: 600; }
+  code { font-size: 13px; word-break: break-all; }
+  details { margin-top: 12px; }
+  summary { cursor: pointer; font-weight: 600; }
+  pre { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 12px; overflow-x: auto; font-size: 13px; white-space: pre-wrap; word-break: break-word; }
+  #status { font-weight: 600; }
+  #status.error { color: var(--bad); }
+  footer { margin-top: 32px; color: var(--muted); font-size: 13px; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Long-Tail Token Due Diligence</h1>
+  <p class="muted">Solana token screening, run entirely in your browser. No server, no account, no wallet, no signing.</p>
+
+  <div class="note">
+    <strong>How it works</strong>
+    <ul>
+      <li>Market data (price, 24h change, volume, FDV, market cap, liquidity, pool age) comes from CoinGecko, GeckoTerminal and DexScreener.</li>
+      <li>Total supply and the mint / freeze authorities come from <strong>one</strong> PublicNode <code>getAccountInfo</code> call on the mint account — the 82-byte mint data already carries raw supply and decimals. <code>getTokenSupply</code> is not used.</li>
+      <li><strong>Holder concentration is optional.</strong> Free public RPCs block <code>getTokenLargestAccounts</code> from browsers, so it is only called when you paste your own RPC address below. Without it, the holder section shows <strong>INCOMPLETE DATA</strong>, the holder component is excluded from the score, and the risk band is capped — the score is never faked from partial data.</li>
+      <li>Your RPC address, if you paste one, stays in this tab only. It is never stored (no localStorage, no cookies) and is sent nowhere except as the endpoint for <code>getTokenLargestAccounts</code>. Nothing else is ever sent to it — <code>getAccountInfo</code> stays on PublicNode.</li>
+    </ul>
+  </div>
+
+  <noscript><p><strong>This page needs JavaScript.</strong> All analysis runs in your browser.</p></noscript>
+
+  <div class="panel">
+    <label for="token">Solana mint address or ticker</label>
+    <div class="row">
+      <input id="token" type="text" autocomplete="off" spellcheck="false" placeholder="BONK or DezXAZ8z7PnrnRJjz3wXBoRgixCa6xjnB7YaB1pPB263">
+      <button type="button" class="secondary" id="example">Try BONK</button>
+    </div>
+
+    <label for="rpc">Your own Solana RPC address (optional — enables the holder check)</label>
+    <div class="row">
+      <input id="rpc" type="password" autocomplete="off" spellcheck="false" placeholder="https://…">
+      <button type="button" class="secondary" id="show-rpc">Show</button>
+    </div>
+    <p class="muted">Only used in this tab, only for <code>getTokenLargestAccounts</code>. Leave it empty and the report still runs — holders will read INCOMPLETE DATA.</p>
+
+    <div class="row" style="margin-top:14px">
+      <button id="run" type="button">Run analysis</button>
+    </div>
+    <p id="status" aria-live="polite"></p>
+  </div>
+
+  <div id="results" hidden>
+    <section id="verdict"></section>
+    <section>
+      <h2>Market</h2>
+      <div class="panel"><table id="market-table"><tbody></tbody></table></div>
+    </section>
+    <section>
+      <h2>On-chain — supply &amp; authorities (one <code>getAccountInfo</code> call)</h2>
+      <div class="panel"><table id="chain-table"><tbody></tbody></table></div>
+    </section>
+    <section>
+      <h2>Holder concentration</h2>
+      <div class="panel" id="holders"></div>
+    </section>
+    <section>
+      <h2>Score breakdown</h2>
+      <div class="panel"><table id="score-table"><tbody></tbody></table></div>
+    </section>
+    <section>
+      <h2>Data gaps</h2>
+      <div class="panel" id="gaps"></div>
+    </section>
+    <section>
+      <details>
+        <summary>Full memo (Markdown)</summary>
+        <pre id="memo"></pre>
+      </details>
+    </section>
+    <section>
+      <h2>Links</h2>
+      <p id="links"></p>
+    </section>
+  </div>
+
+  <section id="assistant" class="assistant" aria-labelledby="assistant-heading">
+    <h2 id="assistant-heading">Ask the due-diligence assistant</h2>
+    <p>Ask about any Solana token — a mint address or a ticker — and get a sourced risk memo: score, red flags, and an honest list of what could not be checked.</p>
+    <p class="assistant-note">Your messages and this page's data go to the LLM provider you choose in the settings below. The assistant only reads this page's data; it never takes your RPC address or keys into the chat.</p>
+    <p id="assistant-status" role="status">Connecting the assistant… If this message stays, the assistant could not load. You can still use the page directly.</p>
+    <div id="agent-app">
+      <div data-ns-slot="header"></div>
+      <div class="assistant-panels">
+        <div data-ns-slot="chat"></div>
+        <div data-ns-slot="agents"></div>
+      </div>
+      <div data-ns-slot="settings"></div>
+    </div>
+  </section>
+
+  <footer>Data by CoinGecko API · On-chain data via Solana public RPC · Automated screening, not financial advice.</footer>
+</main>
+
+<script type="module">
+import { page } from './page.js';
+import { fmtUsd, fmtNum, fmtPct, fmtPrice, fmtAge, shortAddr } from '../browser-src/src/format.js';
+
+// All dynamic text goes through textContent / createElement — nothing
+// from an API response is ever inserted as HTML.
+const $ = (id) => document.getElementById(id);
+const el = (tag, text, cls) => {
+  const n = document.createElement(tag);
+  if (text != null) n.textContent = text;
+  if (cls) n.className = cls;
+  return n;
+};
+const row = (tbody, label, value) => {
+  const tr = document.createElement('tr');
+  tr.appendChild(el('th', label));
+  const td = document.createElement('td');
+  if (value instanceof Node) td.appendChild(value);
+  else td.textContent = value;
+  tr.appendChild(td);
+  tbody.appendChild(tr);
+};
+const val = (v, fmt) => (v == null ? 'n/a' : fmt(v));
+
+function render({ report, score, memo }) {
+  // ---- Verdict -------------------------------------------------------
+  const v = $('verdict');
+  v.innerHTML = '';
+  const card = el('div', null, 'panel');
+  const line = el('p', null, 'verdict');
+  line.appendChild(document.createTextNode(`${score.normalized}/100 — `));
+  const pill = el('span', `${score.bandLabel} RISK`, 'pill ' + score.band.toLowerCase());
+  line.appendChild(pill);
+  card.appendChild(line);
+  card.appendChild(el('p', `${report.name || ''} (${report.symbol || ''}) · Mint ${report.address}`, 'muted'));
+  const comp = score.completeness;
+  card.appendChild(el('p',
+    `Data completeness: ${comp.available}/${comp.total}` +
+    (comp.missing.length ? ` — missing: ${comp.missing.join(', ')}` : ' — all data available'),
+    'muted'));
+  if (score.flags.length) {
+    const ul = document.createElement('ul');
+    for (const f of score.flags) ul.appendChild(el('li', `⚠️ ${f.code} — ${f.text}`));
+    card.appendChild(el('p', 'Red flags:', null));
+    card.appendChild(ul);
+  } else {
+    card.appendChild(el('p', 'Red flags: none detected from available data.'));
+  }
+  v.appendChild(card);
+
+  // ---- Market --------------------------------------------------------
+  const mt = $('market-table').querySelector('tbody');
+  mt.innerHTML = '';
+  row(mt, 'Price', val(report.priceUsd, fmtPrice));
+  row(mt, '24h change', val(report.priceChange24h, fmtPct));
+  row(mt, '24h volume', val(report.volume24h, fmtUsd));
+  row(mt, 'Market cap', val(report.marketCap, fmtUsd));
+  row(mt, 'FDV', val(report.fdv, fmtUsd));
+  row(mt, 'Circulating supply', val(report.circulatingSupply, fmtNum));
+  row(mt, 'Total supply', val(report.totalSupply, fmtNum));
+  row(mt, 'Market-cap rank', report.marketCapRank != null ? `#${report.marketCapRank}` : 'n/a');
+  row(mt, 'Top-pool liquidity', val(report.liquidityUsd, fmtUsd));
+  row(mt, 'Top pool', report.topPool
+    ? `${report.topPool.name || 'n/a'} (${shortAddr(report.topPool.address)})`
+    : 'n/a');
+  row(mt, 'Pool age', val(report.poolAgeDays, fmtAge));
+
+  // ---- On-chain: supply + authorities --------------------------------
+  const ct = $('chain-table').querySelector('tbody');
+  ct.innerHTML = '';
+  row(ct, 'Total supply', val(report.totalSupply, fmtNum));
+  row(ct, 'Decimals', report.decimals != null ? String(report.decimals) : 'n/a');
+  if (report.authorities?.available) {
+    const a = report.authorities;
+    row(ct, 'Mint authority', a.mintRevoked ? 'REVOKED ✅' : `ACTIVE ⚠️ ${a.mintAuthority}`);
+    row(ct, 'Freeze authority', a.freezeRevoked ? 'REVOKED ✅' : `ACTIVE ⚠️ ${a.freezeAuthority}`);
+    row(ct, 'Source', report.sources.authorities || 'Solana RPC getAccountInfo (mint account, parsed on-chain)');
+  } else {
+    row(ct, 'Mint / freeze authorities', 'Unavailable — ' + (report.authorities?.reason || 'mint account unreadable'));
+    row(ct, 'Note', 'Supply and authorities come from the same getAccountInfo call, so when it fails both are unavailable. Market data above still stands.');
+  }
+
+  // ---- Holders -------------------------------------------------------
+  const h = $('holders');
+  h.innerHTML = '';
+  if (report.holders?.available) {
+    h.appendChild(el('p', `Top 10 holders own ${report.holders.top10SharePct.toFixed(2)}% of total supply — treat this as an upper bound on insider concentration (top holders usually include DEX pool accounts).`));
+    const table = document.createElement('table');
+    const thead = document.createElement('thead');
+    const hr = document.createElement('tr');
+    for (const c of ['#', 'Holder', 'Amount', 'Share']) hr.appendChild(el('th', c));
+    thead.appendChild(hr);
+    table.appendChild(thead);
+    const tb = document.createElement('tbody');
+    report.holders.top10.forEach((holder, i) => {
+      const tr = document.createElement('tr');
+      tr.appendChild(el('td', String(i + 1)));
+      const code = el('code', shortAddr(holder.address, 8));
+      const tdAddr = document.createElement('td');
+      tdAddr.appendChild(code);
+      tr.appendChild(tdAddr);
+      tr.appendChild(el('td', val(holder.uiAmount, fmtNum)));
+      tr.appendChild(el('td', `${holder.sharePct.toFixed(2)}%`));
+      tb.appendChild(tr);
+    });
+    table.appendChild(tb);
+    h.appendChild(table);
+    h.appendChild(el('p', `Source: ${report.sources.holders || 'Solana RPC getTokenLargestAccounts (your RPC) + getAccountInfo (supply)'}`, 'muted'));
+  } else {
+    const badge = el('span', 'INCOMPLETE DATA', 'pill incomplete');
+    const p = el('p', null, null);
+    p.appendChild(badge);
+    p.appendChild(document.createTextNode('  Holder concentration is unavailable.'));
+    h.appendChild(p);
+    h.appendChild(el('p', report.holders?.reason || 'No holder data returned.'));
+    h.appendChild(el('p', 'This is by design, not an error: getTokenLargestAccounts is only called against a visitor-supplied RPC endpoint, because free public RPCs block it from browsers. Paste your own RPC address above and run again to enable this check — the holder component (25 pts) was excluded from the score rather than estimated, and the risk band above is capped accordingly.'));
+  }
+
+  // ---- Score breakdown -----------------------------------------------
+  const st = $('score-table').querySelector('tbody');
+  st.innerHTML = '';
+  for (const c of score.components) {
+    row(st, c.label, c.available ? `${c.points}/${c.max} — ${c.detail}` : `n/a (excluded) — ${c.detail}`);
+  }
+  row(st, 'Total', `${score.total}/${score.maxPossible} → normalized ${score.normalized}/100 (${score.bandLabel} risk)`);
+
+  // ---- Data gaps ------------------------------------------------------
+  const g = $('gaps');
+  g.innerHTML = '';
+  if (report.missing.length) {
+    const ul = document.createElement('ul');
+    for (const m of report.missing) ul.appendChild(el('li', m));
+    g.appendChild(ul);
+  } else {
+    g.appendChild(el('p', 'None — all data available.'));
+  }
+
+  // ---- Memo + links ---------------------------------------------------
+  $('memo').textContent = memo;
+  const links = $('links');
+  links.innerHTML = '';
+  const addLink = (text, href) => {
+    if (!href) return;
+    const a = document.createElement('a');
+    a.href = href;
+    a.target = '_blank';
+    a.rel = 'noopener';
+    a.textContent = text;
+    links.appendChild(a);
+    links.appendChild(document.createTextNode(' · '));
+  };
+  addLink('GeckoTerminal', report.links.geckoterminal);
+  addLink('CoinGecko', report.links.coingecko);
+  addLink('Solscan', report.links.solscan);
+  if (links.lastChild) links.removeChild(links.lastChild);
+
+  $('results').hidden = false;
+}
+
+$('example').addEventListener('click', () => {
+  $('token').value = 'BONK';
+  $('token').focus();
+});
+$('show-rpc').addEventListener('click', () => {
+  const f = $('rpc');
+  const hidden = f.type === 'password';
+  f.type = hidden ? 'text' : 'password';
+  $('show-rpc').textContent = hidden ? 'Hide' : 'Show';
+});
+
+$('run').addEventListener('click', async () => {
+  const input = $('token').value.trim();
+  const status = $('status');
+  if (!input) {
+    status.textContent = 'Enter a Solana mint address or a ticker first.';
+    status.className = 'error';
+    return;
+  }
+  const btn = $('run');
+  btn.disabled = true;
+  $('results').hidden = true;
+  status.className = '';
+  status.textContent = 'Running… fetching market data and the mint account. This can take a few seconds.';
+  try {
+    // The page object runs the analysis (and remembers the compact
+    // report for the agent actions); the RPC address is read from the
+    // field at run time and is never stored anywhere.
+    const { result } = await page.analyzeToken(input);
+    render(result);
+    status.textContent = `Done — ${result.report.name || result.report.symbol} (${result.report.symbol}), score ${result.score.normalized}/100, ${result.score.bandLabel}. Fetched ${result.report.fetchedAt}.`;
+  } catch (e) {
+    status.textContent = `Could not run the analysis: ${e.message}`;
+    status.className = 'error';
+  } finally {
+    btn.disabled = false;
+  }
+});
+</script>
+</body>
+</html>

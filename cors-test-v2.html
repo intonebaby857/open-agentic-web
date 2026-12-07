@@ -1,0 +1,393 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Browser access check v2 — Solana RPC</title>
+<style>
+  :root {
+    --bg: #f6f7f4; --panel: #ffffff; --ink: #1c2321; --muted: #5d6965; --line: #d9dfdb;
+    --ok: #1f7a4d; --ok-bg: #e0f1e8; --bad: #b3261e; --bad-bg: #fbe4e1; --wait: #7a5b00; --wait-bg: #fbf0cf;
+    --accent: #1d4f6e;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #101513; --panel: #182019; --ink: #e6ece8; --muted: #9aa8a2; --line: #2b3732;
+      --ok: #6fd3a0; --ok-bg: #163425; --bad: #ff9d94; --bad-bg: #3a1a17; --wait: #f0cf6a; --wait-bg: #36300f;
+      --accent: #8ec5e6;
+    }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--ink); font: 16px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+  main { max-width: 760px; margin: 0 auto; padding: 20px 16px 48px; }
+  h1 { font-size: 22px; margin: 0 0 6px; }
+  h2 { font-size: 16px; margin: 22px 0 8px; }
+  p { margin: 6px 0; }
+  .muted { color: var(--muted); font-size: 14px; }
+  .warn { background: var(--wait-bg); color: var(--wait); padding: 10px 12px; border-radius: 8px; margin: 12px 0; font-size: 14px; }
+  .panel { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 12px; margin: 12px 0; }
+  label { display: block; font-weight: 600; margin-bottom: 6px; }
+  .row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+  input[type="password"], input[type="text"] { flex: 1 1 260px; font: inherit; padding: 9px 10px; border-radius: 8px; border: 1px solid var(--line); background: var(--bg); color: var(--ink); }
+  input:focus-visible, button:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
+  button { font: inherit; padding: 9px 14px; border-radius: 8px; border: 1px solid var(--accent); background: var(--accent); color: var(--bg); cursor: pointer; }
+  button.secondary { background: transparent; color: var(--accent); }
+  button.toggle { background: transparent; color: var(--accent); }
+  button.toggle[aria-pressed="true"] { background: var(--accent); color: var(--bg); }
+  button:disabled { opacity: .5; cursor: default; }
+  .check { display: inline-flex; gap: 6px; align-items: center; font-weight: 400; margin: 8px 0 0; }
+  ul { list-style: none; margin: 0; padding: 0; border: 1px solid var(--line); border-radius: 10px; background: var(--panel); }
+  li { padding: 10px 12px; border-bottom: 1px solid var(--line); display: grid; grid-template-columns: 1fr auto; gap: 4px 12px; }
+  li:last-child { border-bottom: 0; }
+  .name { font-weight: 600; }
+  .detail { grid-column: 1 / -1; font-size: 13px; color: var(--muted); word-break: break-word; }
+  .chip { font-size: 13px; font-weight: 600; padding: 2px 10px; border-radius: 999px; align-self: start; white-space: nowrap; }
+  .chip.idle { background: var(--line); color: var(--muted); }
+  .chip.run { background: var(--wait-bg); color: var(--wait); }
+  .chip.ok { background: var(--ok-bg); color: var(--ok); }
+  .chip.bad { background: var(--bad-bg); color: var(--bad); }
+  .verdict { margin: 8px 0 0; font-size: 14px; font-weight: 600; }
+  #summary { margin: 16px 0 0; font-weight: 600; }
+  pre { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 12px; overflow-x: auto; font-size: 13px; white-space: pre-wrap; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Browser access check v2</h1>
+  <p class="muted">Which Solana RPC endpoints can this page use directly from the browser? Run it from the address you will publish on and compare with the localhost run.</p>
+  <div id="origin-warn" class="warn" hidden></div>
+
+  <div class="panel">
+    <p class="name">RPC endpoints to test</p>
+    <div class="row" role="group" aria-label="RPC endpoints">
+      <button type="button" class="toggle" id="t-public" aria-pressed="true">PublicNode</button>
+      <button type="button" class="toggle" id="t-main" aria-pressed="true">Mainnet-beta</button>
+      <button type="button" class="toggle" id="t-custom" aria-pressed="false">Custom</button>
+    </div>
+    <div style="margin-top:12px">
+      <label for="custom-url">Your own RPC address (optional)</label>
+      <div class="row">
+        <input id="custom-url" type="password" autocomplete="off" spellcheck="false" placeholder="https://…" aria-describedby="custom-note">
+        <button type="button" class="secondary" id="show">Show</button>
+      </div>
+      <p id="custom-note" class="muted">Stays in this tab only: it is not saved, and the report shows only the provider's domain, never the full address. Do not screenshot the browser console — it can print full addresses.</p>
+    </div>
+    <label class="check"><input type="checkbox" id="market" checked> Also re-check the market data APIs (CoinGecko, GeckoTerminal, DexScreener)</label>
+  </div>
+
+  <div class="row">
+    <button id="run">Run checks</button>
+    <button id="copy" class="secondary" disabled>Copy report</button>
+  </div>
+  <p id="summary" aria-live="polite"></p>
+
+  <div id="groups"></div>
+
+  <h2>Report</h2>
+  <pre id="report">Run the checks first.</pre>
+</main>
+
+<script>
+const MINT = 'DezXAZ8z7PnrnRJjz3wXBoRgixCa6xjnB7YaB1pPB263'; // BONK
+const TOKEN_PROGRAMS = {
+  'TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA': 'Token program',
+  'TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb': 'Token-2022 program',
+};
+
+// <pure>
+const B58 = '123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz';
+function b58encode(bytes) {
+  let n = 0n;
+  for (const b of bytes) n = (n << 8n) | BigInt(b);
+  let s = '';
+  while (n > 0n) { s = B58[Number(n % 58n)] + s; n /= 58n; }
+  let z = 0;
+  for (const b of bytes) { if (b === 0) z++; else break; }
+  return '1'.repeat(z) + s;
+}
+function b64ToBytes(b64) {
+  const bin = atob(b64);
+  const out = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+  return out;
+}
+// SPL mint layout: u32 mintOpt | 32B mintAuth | u64 supply | u8 decimals | u8 init | u32 freezeOpt | 32B freezeAuth
+function parseMint(bytes) {
+  if (!bytes || bytes.length < 82) return null;
+  const dv = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  const mintOpt = dv.getUint32(0, true);
+  const freezeOpt = dv.getUint32(46, true);
+  return {
+    mintAuthority: mintOpt === 1 ? b58encode(bytes.subarray(4, 36)) : null,
+    supplyRaw: dv.getBigUint64(36, true),
+    decimals: bytes[44],
+    initialized: bytes[45] === 1,
+    freezeAuthority: freezeOpt === 1 ? b58encode(bytes.subarray(50, 82)) : null,
+  };
+}
+function uiSupply(raw, decimals) {
+  const s = raw.toString().padStart(decimals + 1, '0');
+  const whole = s.slice(0, s.length - decimals) || '0';
+  const frac = decimals ? s.slice(-decimals).replace(/0+$/, '') : '';
+  return frac ? whole + '.' + frac : whole;
+}
+// </pure>
+
+const short = (a) => a.slice(0, 4) + '…' + a.slice(-4);
+const domainOf = (u) => { try { return new URL(u).hostname.split('.').slice(-2).join('.'); } catch (e) { return 'invalid address'; } };
+const rpcBody = (method, params) => JSON.stringify({ jsonrpc: '2.0', id: 1, method, params });
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+const MARKET = [
+  { title: 'CoinGecko', delay: 1500, cases: [
+    ['ping', 'https://api.coingecko.com/api/v3/ping'],
+    ['search?query=bonk', 'https://api.coingecko.com/api/v3/search?query=bonk'],
+    ['coins/bonk (market data)', 'https://api.coingecko.com/api/v3/coins/bonk?localization=false&tickers=false&community_data=false&developer_data=false'],
+  ]},
+  { title: 'GeckoTerminal', delay: 800, cases: [
+    ['tokens/{mint}', 'https://api.geckoterminal.com/api/v2/networks/solana/tokens/' + MINT],
+    ['search/pools?query=bonk', 'https://api.geckoterminal.com/api/v2/search/pools?query=bonk'],
+  ]},
+  { title: 'DexScreener', delay: 500, cases: [
+    ['tokens/{mint}', 'https://api.dexscreener.com/latest/dex/tokens/' + MINT],
+  ]},
+];
+
+const targets = {
+  public: { label: 'PublicNode', url: 'https://solana-rpc.publicnode.com', on: true },
+  main: { label: 'Mainnet-beta', url: 'https://api.mainnet-beta.solana.com', on: true },
+  custom: { label: 'Custom', url: '', on: false },
+};
+
+const $ = (id) => document.getElementById(id);
+let items = []; // {group, name, kind, run(item), li, status, detail, tgt}
+
+function setResult(item, status, label, detail) {
+  item.status = status; item.detail = detail;
+  const chip = item.li.querySelector('.chip');
+  chip.className = 'chip ' + status; chip.textContent = label;
+  item.li.querySelector('.detail').textContent = detail;
+}
+
+async function post(url, method, params) {
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), 20000);
+  try {
+    const res = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: rpcBody(method, params), signal: ctrl.signal });
+    const text = await res.text();
+    let json = null; try { json = JSON.parse(text); } catch (e) {}
+    return { res, text, json };
+  } finally { clearTimeout(timer); }
+}
+
+function failure(item, e) {
+  const msg = e && e.name === 'AbortError'
+    ? 'Timed out after 20 s.'
+    : 'The browser could not read the response — most likely blocked by CORS (or the network failed).';
+  setResult(item, 'bad', 'blocked', msg);
+}
+
+function rpcFail(item, r, ms) {
+  if (!r.res.ok) return setResult(item, 'bad', 'HTTP ' + r.res.status, 'Reached the server but it refused (' + ms + ' ms). ' + r.text.replace(/https?:\/\/\S+/g, '[address hidden]').slice(0, 100));
+  if (r.json && r.json.error) return setResult(item, 'bad', 'RPC error', String(r.json.error.message || 'unknown').replace(/https?:\/\/\S+/g, '[address hidden]').slice(0, 120) + ' (' + ms + ' ms)');
+  return setResult(item, 'bad', 'not JSON', 'Response was not JSON (' + ms + ' ms)');
+}
+
+function accountInfoCheck(tgt) {
+  return async (item) => {
+    const t0 = performance.now();
+    try {
+      const r = await post(tgt.url, 'getAccountInfo', [MINT, { encoding: 'base64' }]);
+      const ms = Math.round(performance.now() - t0);
+      if (!r.res.ok || !r.json || r.json.error) return rpcFail(item, r, ms);
+      const v = r.json.result && r.json.result.value;
+      if (!v || !v.data || !v.data[0]) return setResult(item, 'bad', 'empty', 'No account data returned (' + ms + ' ms)');
+      const m = parseMint(b64ToBytes(v.data[0]));
+      if (!m) return setResult(item, 'bad', 'unparsable', 'Data shorter than a mint account (' + ms + ' ms)');
+      tgt.parsed = m;
+      const prog = TOKEN_PROGRAMS[v.owner] || 'other program';
+      setResult(item, 'ok', 'works',
+        'supply ' + uiSupply(m.supplyRaw, m.decimals) + ' (raw ' + m.supplyRaw + ', ' + m.decimals + ' decimals) · mint authority: ' +
+        (m.mintAuthority ? 'ACTIVE ' + short(m.mintAuthority) : 'revoked') + ' · freeze authority: ' +
+        (m.freezeAuthority ? 'ACTIVE ' + short(m.freezeAuthority) : 'revoked') + ' · owner: ' + prog + ' (' + ms + ' ms)');
+    } catch (e) { failure(item, e); }
+  };
+}
+
+function supplyCheck(tgt) {
+  return async (item) => {
+    const t0 = performance.now();
+    try {
+      const r = await post(tgt.url, 'getTokenSupply', [MINT]);
+      const ms = Math.round(performance.now() - t0);
+      if (!r.res.ok || !r.json || r.json.error) return rpcFail(item, r, ms);
+      const v = r.json.result && r.json.result.value;
+      let note = '';
+      if (tgt.parsed && v) {
+        const same = String(v.amount) === String(tgt.parsed.supplyRaw);
+        note = same ? ' · matches the supply parsed from getAccountInfo' : ' · DIFFERS from parsed supply';
+      }
+      setResult(item, 'ok', 'works', 'Readable (' + ms + ' ms)' + note);
+    } catch (e) { failure(item, e); }
+  };
+}
+
+function holdersCheck(tgt) {
+  return async (item) => {
+    const t0 = performance.now();
+    try {
+      const r = await post(tgt.url, 'getTokenLargestAccounts', [MINT]);
+      const ms = Math.round(performance.now() - t0);
+      if (!r.res.ok || !r.json || r.json.error) return rpcFail(item, r, ms);
+      const list = (r.json.result && r.json.result.value) || [];
+      const withString = list.filter((a) => a.uiAmountString != null).length;
+      tgt.holders = list.length > 0;
+      setResult(item, 'ok', 'works', list.length + ' accounts returned, ' + withString + ' with uiAmountString (' + ms + ' ms)');
+    } catch (e) { failure(item, e); }
+  };
+}
+
+function marketCheck(url) {
+  return async (item) => {
+    const t0 = performance.now();
+    try {
+      const res = await fetch(url);
+      const ms = Math.round(performance.now() - t0);
+      const text = await res.text();
+      let json = null; try { json = JSON.parse(text); } catch (e) {}
+      if (!res.ok) return setResult(item, 'bad', 'HTTP ' + res.status, 'Reached the server but it refused (' + ms + ' ms).');
+      if (!json) return setResult(item, 'bad', 'not JSON', 'Response was not JSON (' + ms + ' ms)');
+      setResult(item, 'ok', 'works', 'Readable from the browser (' + ms + ' ms)');
+    } catch (e) { failure(item, e); }
+  };
+}
+
+function plan() {
+  const groups = [];
+  for (const key of ['public', 'main', 'custom']) {
+    const t = targets[key];
+    if (!t.on) continue;
+    let url = t.url;
+    if (key === 'custom') {
+      url = $('custom-url').value.trim();
+      t.url = url;
+    }
+    const label = key === 'custom' ? 'Custom RPC — ' + domainOf(url) : 'Solana RPC — ' + t.label;
+    const tgt = { key, url, parsed: null, holders: false, label };
+    if (key === 'custom' && !/^https:\/\//i.test(url)) {
+      groups.push({ title: label, delay: 0, tgt, bad: 'Enter an address that starts with https://' });
+      continue;
+    }
+    groups.push({ title: label, delay: 600, tgt, cases: [
+      ['getAccountInfo — parse supply, decimals, authorities', accountInfoCheck(tgt)],
+      ['getTokenLargestAccounts — holder data', holdersCheck(tgt)],
+      ['getTokenSupply — control (not needed)', supplyCheck(tgt)],
+    ]});
+  }
+  if ($('market').checked) {
+    for (const g of MARKET) groups.push({ title: g.title, delay: g.delay, cases: g.cases.map(([n, u]) => [n, marketCheck(u)]) });
+  }
+  return groups;
+}
+
+function render(groups) {
+  const root = $('groups');
+  root.innerHTML = '';
+  items = [];
+  for (const g of groups) {
+    const h = document.createElement('h2'); h.textContent = g.title; root.appendChild(h);
+    if (g.bad) { const p = document.createElement('p'); p.className = 'warn'; p.textContent = g.bad; root.appendChild(p); continue; }
+    const ul = document.createElement('ul'); root.appendChild(ul);
+    for (const [name, run] of g.cases) {
+      const li = document.createElement('li');
+      li.innerHTML = '<span class="name"></span><span class="chip idle">waiting</span><span class="detail"></span>';
+      li.querySelector('.name').textContent = name;
+      ul.appendChild(li);
+      items.push({ group: g.title, name, run, li, delay: g.delay, status: 'idle', detail: '', tgt: g.tgt || null });
+    }
+    if (g.tgt) {
+      const p = document.createElement('p'); p.className = 'verdict'; p.dataset.verdictFor = g.title; root.appendChild(p);
+    }
+  }
+}
+
+function verdictText(tgt) {
+  const one = tgt.parsed ? 'one getAccountInfo call is enough for supply and authorities' : 'getAccountInfo did not work, so supply and authorities would be unavailable';
+  const hold = tgt.holders ? 'holder data works' : 'holder data blocked';
+  return 'Verdict: ' + one + '; ' + hold + '.';
+}
+
+function makeReport(groups) {
+  const lines = ['Browser access check v2',
+    'Origin: ' + location.origin + (location.protocol === 'file:' ? '  (file:// — not a valid test)' : ''),
+    'Time: ' + new Date().toISOString(),
+    'Browser: ' + navigator.userAgent, ''];
+  let g = '';
+  for (const it of items) {
+    if (it.group !== g) { g = it.group; lines.push('[' + g + ']'); }
+    const label = it.status === 'ok' ? 'WORKS  ' : it.status === 'bad' ? 'FAILED ' : 'NOT RUN';
+    lines.push('  ' + label + ' ' + it.name + (it.detail ? ' — ' + it.detail : ''));
+    const last = items.filter((x) => x.group === g).pop();
+    if (it === last && it.tgt) lines.push('  ' + verdictText(it.tgt));
+  }
+  return lines.join('\n');
+}
+
+let currentGroups = [];
+async function runAll() {
+  $('run').disabled = true; $('copy').disabled = true;
+  $('summary').textContent = 'Running…';
+  targets.public.on = $('t-public').getAttribute('aria-pressed') === 'true';
+  targets.main.on = $('t-main').getAttribute('aria-pressed') === 'true';
+  targets.custom.on = $('t-custom').getAttribute('aria-pressed') === 'true';
+  currentGroups = plan();
+  render(currentGroups);
+  let last = '';
+  for (const it of items) {
+    if (last && last !== it.group) await sleep(it.delay);
+    last = it.group;
+    setResult(it, 'run', 'running', '');
+    await it.run(it);
+    await sleep(it.delay);
+  }
+  for (const g of currentGroups) {
+    if (!g.tgt || g.bad) continue;
+    const v = document.querySelector('[data-verdict-for="' + g.title.replace(/"/g, '') + '"]');
+    if (v) v.textContent = verdictText(g.tgt);
+  }
+  const ok = items.filter((s) => s.status === 'ok').length;
+  $('summary').textContent = ok + ' of ' + items.length + ' checks work from this page.';
+  $('report').textContent = makeReport(currentGroups);
+  $('run').disabled = false; $('copy').disabled = false;
+}
+
+for (const key of ['public', 'main', 'custom']) {
+  const btn = $('t-' + key);
+  btn.addEventListener('click', () => {
+    const on = btn.getAttribute('aria-pressed') !== 'true';
+    btn.setAttribute('aria-pressed', String(on));
+    if (key === 'custom' && on) $('custom-url').focus();
+  });
+}
+$('custom-url').addEventListener('input', () => {
+  if ($('custom-url').value.trim()) $('t-custom').setAttribute('aria-pressed', 'true');
+});
+$('show').addEventListener('click', () => {
+  const f = $('custom-url');
+  const hidden = f.type === 'password';
+  f.type = hidden ? 'text' : 'password';
+  $('show').textContent = hidden ? 'Hide' : 'Show';
+});
+$('run').addEventListener('click', runAll);
+$('copy').addEventListener('click', async () => {
+  try { await navigator.clipboard.writeText(makeReport(currentGroups)); $('copy').textContent = 'Copied'; }
+  catch (e) { $('copy').textContent = 'Select the report below and copy it'; }
+  setTimeout(() => { $('copy').textContent = 'Copy report'; }, 2000);
+});
+if (location.protocol === 'file:') {
+  const w = $('origin-warn'); w.hidden = false;
+  w.textContent = 'This page was opened from a file. Browsers treat file pages differently, so results may be wrong. Serve it over http or https, then run it again.';
+}
+</script>
+</body>
+</html>

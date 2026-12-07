@@ -1,0 +1,65 @@
+{
+  "brand": "Long-Tail Due Diligence",
+  "networks": [
+    {
+      "name": "due_diligence",
+      "front_man": "due_diligence_coordinator",
+      "hocon": "./due_diligence.network.json",
+      "description": "Ask about a Solana token and get a sourced risk memo: score, red flags, and an honest list of what could not be checked.",
+      "tags": ["agentified-website"],
+      "sample_queries": [
+        "Check the BONK token for me.",
+        "Is the mint authority still active on DezXAZ8z7PnrnRJjz3wXBoRgixCa6xjnB7YaB1pPB263?",
+        "Which checks could not be run on this token, and why does it matter?"
+      ]
+    }
+  ],
+  "llm_router": {
+    "base_url": "https://api.otari.ai/api/v1",
+    "mock": false,
+    "byok_router": "https://api.otari.ai/api/v1"
+  },
+  "allowed_peers": [],
+  "peer_policy": {
+    "mode": "closed",
+    "deny_origins": [],
+    "note": "Local specialists and page-local read-only actions only."
+  },
+  "agent_mcp": {
+    "protocol": "nsdeploy-agent-mcp/v1",
+    "network": "due_diligence",
+    "front_man": "due_diligence_coordinator",
+    "available": false,
+    "reason": "This is a static bundle; a public MCP facade requires an application host."
+  },
+  "theme": {
+    "primary": "#1d4f6e"
+  },
+  "linking": {
+    "protocol": "nsdeploy-link/v1",
+    "exports": [
+      {
+        "network": "due_diligence",
+        "front_man": "due_diligence_coordinator",
+        "aliases": ["due_diligence", "due_diligence_coordinator"],
+        "url": "due_diligence"
+      }
+    ],
+    "imports": [],
+    "link_updates": { "mode": "browser-local" }
+  },
+  "deployment": {
+    "mode": "static",
+    "self_contained_runtime": true,
+    "browser_mock": false,
+    "direct_byok": true,
+    "direct_mcp_requires_cors": true,
+    "public_mcp_facade": false
+  },
+  "actions": {
+    "version": 1,
+    "module": "./due-diligence-actions.js",
+    "bridge": "./bridge/action-bridge.html",
+    "agentTools": ["analyze_token", "get_last_report"]
+  }
+}
